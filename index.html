@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>M2 Schools - Multi-School Management System</title>
+    <meta name="description" content="Production-oriented multi-school management system with modular architecture, strict tenant isolation, and installable PWA support." />
+    <meta property="og:title" content="M2 Schools - Multi-School Management System" />
+    <meta property="og:description" content="Production-oriented multi-school management system with modular architecture, strict tenant isolation, and installable PWA support." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#030712" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="M2 Schools" />
+    <link rel="icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <script>
+      (function() {
+        // Suppress benign Vite HMR WebSocket errors in AI Studio iframe environment
+        var origConsoleError = console.error;
+        console.error = function() {
+          var firstArg = arguments[0];
+          if (
+            (typeof firstArg === 'string' && (firstArg.includes('WebSocket') || firstArg.includes('[vite]'))) ||
+            (firstArg && firstArg.message && String(firstArg.message).includes('WebSocket'))
+          ) {
+            return;
+          }
+          return origConsoleError.apply(console, arguments);
+        };
+
+        var origWS = window.WebSocket;
+        if (origWS) {
+          var isViteHmrSocket = function(url, protocols) {
+            var target = typeof url === 'string' ? url : String(url || '');
+            var proto = Array.isArray(protocols) ? protocols.join(',') : String(protocols || '');
+            return (
+              proto.indexOf('vite-hmr') !== -1 ||
+              proto.indexOf('vite-ping') !== -1 ||
+              target.indexOf(':24678') !== -1 ||
+              target.indexOf('vite-hmr') !== -1
+            );
+          };
+          var WrappedWebSocket = function(url, protocols) {
+            if (isViteHmrSocket(url, protocols)) {
+              return {
+                url: String(url || ''),
+                readyState: 1,
+                bufferedAmount: 0,
+                extensions: '',
+                protocol: 'vite-hmr',
+                binaryType: 'blob',
+                addEventListener: function() {},
+                removeEventListener: function() {},
+                dispatchEvent: function() { return true; },
+                send: function() {},
+                close: function() {},
+              };
+            }
+            try {
+              return protocols !== undefined ? new origWS(url, protocols) : new origWS(url);
+            } catch (err) {
+              return {
+                addEventListener: function() {},
+                removeEventListener: function() {},
+                dispatchEvent: function() { return false; },
+                send: function() {},
+                close: function() {},
+                readyState: 3,
+              };
+            }
+          };
+          WrappedWebSocket.prototype = origWS.prototype;
+          WrappedWebSocket.CONNECTING = origWS.CONNECTING;
+          WrappedWebSocket.OPEN = origWS.OPEN;
+          WrappedWebSocket.CLOSING = origWS.CLOSING;
+          WrappedWebSocket.CLOSED = origWS.CLOSED;
+          window.WebSocket = WrappedWebSocket;
+        }
+
+        window.addEventListener('error', function(e) {
+          if (e && ((e.message && e.message.includes('WebSocket')) || (e.target && e.target instanceof window.WebSocket))) {
+            e.preventDefault();
+            e.stopImmediatePropagation();
+            return true;
+          }
+        }, true);
+      })();
+    </script>
+  </head>
+  <body class="bg-[#030712] text-slate-100 antialiased selection:bg-blue-600 selection:text-white">
+    <div id="root"></div>
+    <script>
+      // Gracefully prevent unhandled WebSocket closure error in AI Studio iframe environment
+      window.addEventListener('error', function(event) {
+        if (event && event.message && event.message.includes('WebSocket')) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      }, true);
+      window.addEventListener('unhandledrejection', function(event) {
+        var msg = event && event.reason ? (event.reason.message || String(event.reason)) : '';
+        if (msg.indexOf('WebSocket') !== -1 || msg.indexOf('[vite]') !== -1) {
+          event.preventDefault();
+          event.stopImmediatePropagation();
+        }
+      }, true);
+
+      // Silent startup watchdog: auto-refresh cleanly if a pre-mount boot crash leaves #root empty
+      (function() {
+        var WATCHDOG_KEY = 'm2_boot_watchdog_v1';
+        window.setTimeout(function() {
+          var rootEl = document.getElementById('root');
+          if (window.__m2AppBooted || (rootEl && rootEl.childElementCount > 0)) {
+            try { window.sessionStorage.removeItem(WATCHDOG_KEY); } catch (_) {}
+            return;
+          }
+          try {
+            var raw = window.sessionStorage.getItem(WATCHDOG_KEY);
+            var data = raw ? JSON.parse(raw) : { count: 0, ts: Date.now() };
+            if (Date.now() - (data.ts || 0) > 30000) data = { count: 0, ts: Date.now() };
+            if ((data.count || 0) >= 2) return;
+            window.sessionStorage.setItem(WATCHDOG_KEY, JSON.stringify({ count: (data.count || 0) + 1, ts: Date.now() }));
+          } catch (_) {}
+          var doReload = function() {
+            try { window.location.replace(window.location.pathname + window.location.search); }
+            catch (_) { window.location.reload(); }
+          };
+          if ('caches' in window) {
+            window.caches.keys().then(function(keys) {
+              return Promise.all(keys.map(function(k) { return window.caches.delete(k); }));
+            }).finally(doReload);
+          } else {
+            doReload();
+          }
+        }, 4500);
+      })();
+    </script>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
+

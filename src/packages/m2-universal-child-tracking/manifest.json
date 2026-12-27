@@ -1,0 +1,61 @@
+{
+  "command": "M2-CMD-UCTM-001",
+  "id": "m2UniversalChildTrackingModule",
+  "moduleId": "MOD-14",
+  "displayName": "M2 Child Tracking",
+  "canonicalName": "M2 Universal Child Tracking Module",
+  "version": "1.0.0",
+  "status": "installed",
+  "minMasterVersion": "1.0.0",
+  "maxMasterVersion": "2.x",
+  "author": "M2 Core Engineering",
+  "license": "Apache-2.0",
+  "entry": "index.ts",
+  "runtimeEntry": "index.html",
+  "dependencies": [
+    "MOD-01",
+    "MOD-07"
+  ],
+  "allowedRoles": [
+    "super_admin"
+  ],
+  "permissions": [
+    "modules:manage",
+    "uctm:connect",
+    "uctm:register_app",
+    "uctm:pair_device",
+    "uctm:authorize_guardian",
+    "uctm:share_location",
+    "uctm:revoke"
+  ],
+  "capabilities": {
+    "reusablePortablePackage": true,
+    "zipExportImport": true,
+    "jsonManifestRegistration": true,
+    "shortLivedAccessToken": true,
+    "refreshTokenRotation": true,
+    "sevenStepGuardianPairing": true,
+    "crossFamilyIsolation": true,
+    "offlineSyncQueue": true,
+    "explicitConsentRequired": true,
+    "futureAppGeneratorCompatible": true,
+    "platforms": [
+      "web",
+      "android",
+      "ios"
+    ]
+  },
+  "configSchema": {
+    "version": "1.0.0",
+    "required": [
+      "apiEndpoint",
+      "childAppName",
+      "childAppType",
+      "syncIntervalSeconds",
+      "retentionDays"
+    ]
+  },
+  "changelog": [
+    "1.0.0: Initial release of M2 Universal Child Tracking Module (m2UniversalChildTrackingModule) with 7-step guardian pairing, offline sync queue, token rotation, ZIP bundler, and Future App Generator integration."
+  ]
+}

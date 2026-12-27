@@ -1,0 +1,8 @@
+{
+  "name": "Remix M2 Schools",
+  "description": "Production-oriented multi-school management system with modular architecture, strict tenant isolation, and installable PWA support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

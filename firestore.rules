@@ -1,0 +1,330 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net (Default-Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ========================================================
+    // HARDENED GLOBAL PRIMITIVES
+    // ========================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'elmuneervtu@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isOwner(ownerUid) {
+      return isVerifiedUser() && request.auth.uid == ownerUid;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isSchoolOwner(schoolId) {
+      return isValidId(schoolId) &&
+        exists(/databases/$(database)/documents/schools/$(schoolId)) &&
+        get(/databases/$(database)/documents/schools/$(schoolId)).data.ownerUid == request.auth.uid;
+    }
+
+    // ========================================================
+    // VALIDATION BLUEPRINTS (ANTI-UPDATE-GAP)
+    // ========================================================
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'role', 'tenantId', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'role', 'tenantId', 'photoUrl', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        data.role in ['school_admin', 'head_teacher', 'teacher', 'bursar', 'registrar', 'clerk', 'student'] &&
+        isValidId(data.tenantId) && data.tenantId.size() <= 64 &&
+        (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidUserPrivateInfo(data) {
+      return data.keys().hasAll(['uid', 'email', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'phone', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.email is string && data.email.size() >= 3 && data.email.size() <= 160 &&
+        (!('phone' in data) || (data.phone is string && data.phone.size() <= 32)) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSchool(data) {
+      return data.keys().hasAll(['schoolId', 'name', 'ownerUid', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['schoolId', 'name', 'ownerUid', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.schoolId) && data.schoolId.size() <= 64 &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 120 &&
+        isValidId(data.ownerUid) &&
+        data.status in ['active', 'suspended', 'archived'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data, schoolId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'admissionNumber', 'fullName', 'gradeLevel', 'stream', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'admissionNumber', 'fullName', 'gradeLevel', 'stream', 'status', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id.size() <= 64 &&
+        data.tenantId == schoolId &&
+        isValidId(data.ownerUid) &&
+        data.admissionNumber is string && data.admissionNumber.size() >= 2 && data.admissionNumber.size() <= 40 &&
+        data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120 &&
+        data.gradeLevel is string && data.gradeLevel.size() >= 1 && data.gradeLevel.size() <= 40 &&
+        data.stream is string && data.stream.size() >= 1 && data.stream.size() <= 20 &&
+        data.status in ['active', 'graduated', 'transferred', 'suspended', 'withdrawn'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidFeeRecord(data, schoolId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'studentId', 'studentName', 'totalSchoolFees', 'amountPaid', 'paymentStatus', 'isVerified', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'studentId', 'studentName', 'totalSchoolFees', 'amountPaid', 'paymentStatus', 'isVerified', 'gateway', 'receiptNumber', 'referenceNumber', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id.size() <= 80 &&
+        data.tenantId == schoolId &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.studentId) && data.studentId.size() <= 64 &&
+        data.studentName is string && data.studentName.size() >= 2 && data.studentName.size() <= 120 &&
+        data.totalSchoolFees is number && data.totalSchoolFees >= 0 &&
+        data.amountPaid is number && data.amountPaid >= 0 &&
+        data.paymentStatus in ['PAID', 'PARTIALLY_PAID', 'UNPAID'] &&
+        data.isVerified is bool &&
+        (!('gateway' in data) || (data.gateway is string && data.gateway.size() <= 32)) &&
+        (!('receiptNumber' in data) || (data.receiptNumber is string && data.receiptNumber.size() <= 64)) &&
+        (!('referenceNumber' in data) || (data.referenceNumber is string && data.referenceNumber.size() <= 80)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidAttendance(data, schoolId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'studentId', 'classLevel', 'date', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'studentId', 'classLevel', 'date', 'status', 'note', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id.size() <= 80 &&
+        data.tenantId == schoolId &&
+        isValidId(data.ownerUid) &&
+        isValidId(data.studentId) && data.studentId.size() <= 64 &&
+        data.classLevel is string && data.classLevel.size() >= 1 && data.classLevel.size() <= 40 &&
+        data.date is string && data.date.size() == 10 &&
+        data.status in ['present', 'absent', 'late', 'excused'] &&
+        (!('note' in data) || (data.note is string && data.note.size() <= 120)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data, schoolId) {
+      return data.keys().hasAll(['id', 'tenantId', 'ownerUid', 'channel', 'recipientLabel', 'subject', 'deliveryStatus', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'tenantId', 'ownerUid', 'channel', 'recipientLabel', 'subject', 'deliveryStatus', 'createdAt', 'updatedAt']) &&
+        isValidId(data.id) && data.id.size() <= 80 &&
+        data.tenantId == schoolId &&
+        isValidId(data.ownerUid) &&
+        data.channel in ['whatsapp', 'sms', 'email'] &&
+        data.recipientLabel is string && data.recipientLabel.size() >= 2 && data.recipientLabel.size() <= 120 &&
+        data.subject is string && data.subject.size() >= 2 && data.subject.size() <= 160 &&
+        data.deliveryStatus in ['sent', 'queued', 'manual_link', 'failed'] &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    // ========================================================
+    // COLLECTION MATCH BLOCKS
+    // ========================================================
+
+    // Connectivity Startup Probe (read-only single doc 'connection')
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Trusted Admins Collection
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Users Collection (No PII here; PII is split into /private)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.uid == request.auth.uid || isAdmin());
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == userId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'tenantId', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+
+      // Isolated PII Subcollection (email, phone)
+      match /private/{docId} {
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isVerifiedUser() && (resource.data.uid == request.auth.uid || isAdmin());
+        allow create: if isValidId(userId) && isValidId(docId) &&
+          isOwner(userId) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == userId &&
+          incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && isValidId(docId) &&
+          isValidUserPrivateInfo(incoming()) &&
+          incoming().uid == existing().uid &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (isOwner(userId) && incoming().diff(existing()).affectedKeys().hasOnly(['email', 'phone', 'updatedAt']))
+          );
+        allow delete: if isValidId(userId) && isValidId(docId) && isAdmin();
+      }
+    }
+
+    // Schools Tenant Root Collection
+    match /schools/{schoolId} {
+      allow get: if isValidId(schoolId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || isAdmin());
+      allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+      allow create: if isValidId(schoolId) &&
+        isVerifiedUser() &&
+        isValidSchool(incoming()) &&
+        incoming().schoolId == schoolId &&
+        incoming().ownerUid == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isValidId(schoolId) &&
+        isVerifiedUser() &&
+        isValidSchool(incoming()) &&
+        incoming().schoolId == existing().schoolId &&
+        incoming().ownerUid == existing().ownerUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time && (
+          isAdmin() ||
+          (existing().status != 'archived' && existing().ownerUid == request.auth.uid && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'status', 'updatedAt']))
+        );
+      allow delete: if isValidId(schoolId) && isAdmin();
+
+      // Students Subcollection
+      match /students/{studentId} {
+        allow get: if isValidId(schoolId) && isValidId(studentId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || isSchoolOwner(schoolId) || isAdmin());
+        allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(schoolId) && isValidId(studentId) &&
+          isVerifiedUser() &&
+          isValidStudent(incoming(), schoolId) &&
+          incoming().id == studentId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isSchoolOwner(schoolId) || isAdmin());
+        allow update: if isValidId(schoolId) && isValidId(studentId) &&
+          isVerifiedUser() &&
+          isValidStudent(incoming(), schoolId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            ((isOwner(existing().ownerUid) || isSchoolOwner(schoolId)) && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'gradeLevel', 'stream', 'status', 'updatedAt']))
+          );
+        allow delete: if isValidId(schoolId) && isValidId(studentId) && (isSchoolOwner(schoolId) || isAdmin());
+      }
+
+      // Fees Subcollection
+      match /fees/{recordId} {
+        allow get: if isValidId(schoolId) && isValidId(recordId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || isSchoolOwner(schoolId) || isAdmin());
+        allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(schoolId) && isValidId(recordId) &&
+          isVerifiedUser() &&
+          isValidFeeRecord(incoming(), schoolId) &&
+          incoming().id == recordId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isSchoolOwner(schoolId) || isAdmin());
+        allow update: if isValidId(schoolId) && isValidId(recordId) &&
+          isVerifiedUser() &&
+          isValidFeeRecord(incoming(), schoolId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().studentId == existing().studentId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            (!(existing().paymentStatus == 'PAID' && existing().isVerified == true) &&
+              (isOwner(existing().ownerUid) || isSchoolOwner(schoolId)) &&
+              incoming().diff(existing()).affectedKeys().hasOnly(['amountPaid', 'totalSchoolFees', 'paymentStatus', 'isVerified', 'gateway', 'receiptNumber', 'referenceNumber', 'updatedAt']))
+          );
+        allow delete: if isValidId(schoolId) && isValidId(recordId) && isAdmin();
+      }
+
+      // Daily Attendance Subcollection
+      match /attendance/{entryId} {
+        allow get: if isValidId(schoolId) && isValidId(entryId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || isSchoolOwner(schoolId) || isAdmin());
+        allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(schoolId) && isValidId(entryId) &&
+          isVerifiedUser() &&
+          isValidAttendance(incoming(), schoolId) &&
+          incoming().id == entryId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isSchoolOwner(schoolId) || isAdmin());
+        allow update: if isValidId(schoolId) && isValidId(entryId) &&
+          isVerifiedUser() &&
+          isValidAttendance(incoming(), schoolId) &&
+          incoming().id == existing().id &&
+          incoming().tenantId == existing().tenantId &&
+          incoming().ownerUid == existing().ownerUid &&
+          incoming().studentId == existing().studentId &&
+          incoming().date == existing().date &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            isAdmin() ||
+            ((isOwner(existing().ownerUid) || isSchoolOwner(schoolId)) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'note', 'updatedAt']))
+          );
+        allow delete: if isValidId(schoolId) && isValidId(entryId) && isAdmin();
+      }
+
+      // Notification Logs Subcollection
+      match /notifications/{logId} {
+        allow get: if isValidId(schoolId) && isValidId(logId) && isVerifiedUser() && (existing().ownerUid == request.auth.uid || isSchoolOwner(schoolId) || isAdmin());
+        allow list: if isVerifiedUser() && (resource.data.ownerUid == request.auth.uid || isAdmin());
+        allow create: if isValidId(schoolId) && isValidId(logId) &&
+          isVerifiedUser() &&
+          isValidNotification(incoming(), schoolId) &&
+          incoming().id == logId &&
+          incoming().ownerUid == request.auth.uid &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          (isSchoolOwner(schoolId) || isAdmin());
+        allow update, delete: if isValidId(schoolId) && isValidId(logId) && isAdmin();
+      }
+    }
+  }
+}

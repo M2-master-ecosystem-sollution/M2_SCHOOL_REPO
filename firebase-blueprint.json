@@ -1,0 +1,165 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Verified Firebase user profile linked to an M2 School tenant without self-assignable admin privilege.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["school_admin", "head_teacher", "teacher", "bursar", "registrar", "clerk", "student"] },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "photoUrl": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "tenantId", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Isolated PII document for user email and phone number under Split Collection strategy.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Trusted Firestore admin membership marker.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "grantedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "grantedAt"]
+    },
+    "SchoolTenantSync": {
+      "title": "SchoolTenantSync",
+      "description": "School tenant workspace document owning student, fee, and attendance subcollections.",
+      "type": "object",
+      "properties": {
+        "schoolId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "status": { "type": "string", "enum": ["active", "suspended", "archived"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["schoolId", "name", "ownerUid", "status", "createdAt", "updatedAt"]
+    },
+    "StudentCloudRecord": {
+      "title": "StudentCloudRecord",
+      "description": "Cross-device synced student enrollment record within a school tenant.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "admissionNumber": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "gradeLevel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "stream": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "status": { "type": "string", "enum": ["active", "graduated", "transferred", "suspended", "withdrawn"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "admissionNumber", "fullName", "gradeLevel", "stream", "status", "createdAt", "updatedAt"]
+    },
+    "FeeLedgerCloudRecord": {
+      "title": "FeeLedgerCloudRecord",
+      "description": "Cross-device synced fee ledger and Paystack/Flutterwave payment verification record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "totalSchoolFees": { "type": "number" },
+        "amountPaid": { "type": "number" },
+        "paymentStatus": { "type": "string", "enum": ["PAID", "PARTIALLY_PAID", "UNPAID"] },
+        "isVerified": { "type": "boolean" },
+        "gateway": { "type": "string", "maxLength": 32 },
+        "receiptNumber": { "type": "string", "maxLength": 64 },
+        "referenceNumber": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "studentId", "studentName", "totalSchoolFees", "amountPaid", "paymentStatus", "isVerified", "createdAt", "updatedAt"]
+    },
+    "AttendanceCloudRecord": {
+      "title": "AttendanceCloudRecord",
+      "description": "Cross-device synced daily student attendance entry.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "classLevel": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "status": { "type": "string", "enum": ["present", "absent", "late", "excused"] },
+        "note": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "studentId", "classLevel", "date", "status", "createdAt", "updatedAt"]
+    },
+    "NotificationCloudRecord": {
+      "title": "NotificationCloudRecord",
+      "description": "Receipt & confirmation notification log for WhatsApp, SMS, and Email delivery.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "tenantId": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "channel": { "type": "string", "enum": ["whatsapp", "sms", "email"] },
+        "recipientLabel": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "deliveryStatus": { "type": "string", "enum": ["sent", "queued", "manual_link", "failed"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "tenantId", "ownerUid", "channel", "recipientLabel", "subject", "deliveryStatus", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "UserPublicProfile" },
+      "description": "User role & school binding profile (no PII)."
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "UserPrivateInfo" },
+      "description": "User PII (email, phone) strictly restricted to document owner or admin."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "AdminMarker" },
+      "description": "Trusted global admin membership documents."
+    },
+    "/schools/{schoolId}": {
+      "schema": { "$ref": "SchoolTenantSync" },
+      "description": "School tenant root documents."
+    },
+    "/schools/{schoolId}/students/{studentId}": {
+      "schema": { "$ref": "StudentCloudRecord" },
+      "description": "Synced student registry per school tenant."
+    },
+    "/schools/{schoolId}/fees/{recordId}": {
+      "schema": { "$ref": "FeeLedgerCloudRecord" },
+      "description": "Synced fee ledger and payment verification records per school tenant."
+    },
+    "/schools/{schoolId}/attendance/{entryId}": {
+      "schema": { "$ref": "AttendanceCloudRecord" },
+      "description": "Synced daily student attendance logs per school tenant."
+    },
+    "/schools/{schoolId}/notifications/{logId}": {
+      "schema": { "$ref": "NotificationCloudRecord" },
+      "description": "Dispatched Email / SMS / WhatsApp receipt confirmation logs."
+    }
+  }
+}
