@@ -687,6 +687,7 @@ export default function App() {
     const currentKey = userSession ? `${userSession.id}:${userSession.role}:${activeTenant.id}` : '';
 
     if (currentKey !== lastSessionKeyRef.current) {
+      const hadSession = Boolean(lastSessionKeyRef.current);
       lastSessionKeyRef.current = currentKey;
       navEngine.resetSession('MOD-01', 'Dashboard');
       lastSyncedCursorRef.current = 0;
@@ -694,6 +695,9 @@ export default function App() {
       setVisitedModules(['MOD-01']);
       setIsMobileMenuOpen(false);
       setIsPasswordModalOpen(false);
+      if (hadSession && !currentKey) {
+        setHasEnteredPortal(false);
+      }
       if (typeof window !== 'undefined') {
         if (userSession) {
           window.history.replaceState(
