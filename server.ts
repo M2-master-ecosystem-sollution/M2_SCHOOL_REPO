@@ -134,6 +134,73 @@ const requireCsrf = (req: Request, res: Response, next: NextFunction): void => {
   next();
 };
 
+// Bounded session-scoped idempotency cache for safe background offline retries
+interface IdempotencyCacheEntry {
+  status: number;
+  body: unknown;
+  expiresAt: number;
+}
+const IDEMPOTENCY_TTL_MS = 10 * 60 * 1000;
+const IDEMPOTENCY_MAX_ENTRIES = 500;
+const idempotencyCache = new Map<string, IdempotencyCacheEntry>();
+
+const preventDuplicateIdempotency = (req: Request, res: Response, next: NextFunction): void => {
+  const rawKey = req.headers['x-idempotency-key'];
+  if (typeof rawKey !== 'string' || !rawKey.trim()) {
+    return next();
+  }
+  const cleanKey = rawKey.trim().slice(0, 128);
+  if (!/^[a-zA-Z0-9._:-]+$/.test(cleanKey)) {
+    res.status(400).json({ success: false, error: 'Invalid idempotency key format.' });
+    return;
+  }
+
+  // Require valid session before ever consulting idempotency cache (prevents cross-user replay)
+  const rawToken = req.cookies['m2_session'];
+  if (!rawToken) {
+    res.status(401).json({ success: false, error: 'Unauthorized: Session required.' });
+    return;
+  }
+  const { valid, user } = authService.validateSessionToken(rawToken);
+  if (!valid || !user) {
+    res.status(401).json({ success: false, error: 'Invalid or expired session.' });
+    return;
+  }
+
+  const now = Date.now();
+  if (idempotencyCache.size >= IDEMPOTENCY_MAX_ENTRIES) {
+    for (const [k, entry] of idempotencyCache.entries()) {
+      if (entry.expiresAt <= now) idempotencyCache.delete(k);
+    }
+    if (idempotencyCache.size >= IDEMPOTENCY_MAX_ENTRIES) {
+      const oldestKey = idempotencyCache.keys().next().value;
+      if (oldestKey) idempotencyCache.delete(oldestKey);
+    }
+  }
+
+  const scopedKey = `${user.id}:${req.method}:${req.path}:${cleanKey}`;
+  const existing = idempotencyCache.get(scopedKey);
+  if (existing && existing.expiresAt > now) {
+    res.setHeader('X-Idempotent-Replay', 'true');
+    res.status(existing.status).json(existing.body);
+    return;
+  }
+
+  const originalJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    if (res.statusCode >= 200 && res.statusCode < 300) {
+      idempotencyCache.set(scopedKey, {
+        status: res.statusCode,
+        body,
+        expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
+      });
+    }
+    return originalJson(body);
+  }) as typeof res.json;
+
+  next();
+};
+
 // ==========================================
 // API Endpoints: Authoritative Authentication
 // ==========================================
@@ -953,7 +1020,7 @@ app.put('/api/academic/classes', requireCsrf, (req: Request, res: Response) => {
  * POST /api/academic/subjects
  * Allows authorized School Admin to register a new subject for the school.
  */
-app.post('/api/academic/subjects', requireCsrf, async (req: Request, res: Response) => {
+app.post('/api/academic/subjects', requireCsrf, preventDuplicateIdempotency, async (req: Request, res: Response) => {
   const rawToken = req.cookies['m2_session'];
   if (!rawToken) {
     res.status(401).json({ success: false, error: 'Unauthorized: Session required.' });
@@ -2885,7 +2952,7 @@ app.post('/api/academic/scores', requireCsrf, (req: Request, res: Response) => {
  * Class/Arm (Class A, Class B, etc.), Admission Number, CA/Exam marks, and Grade.
  * Visible across all authenticated roles including Super Admin.
  */
-app.post('/api/academic/published-batches', requireCsrf, (req: Request, res: Response) => {
+app.post('/api/academic/published-batches', requireCsrf, preventDuplicateIdempotency, (req: Request, res: Response) => {
   const rawToken = req.cookies['m2_session'];
   if (!rawToken) {
     res.status(401).json({ success: false, error: 'Unauthorized: Session required.' });
@@ -3146,7 +3213,7 @@ app.get('/api/academic/year-sessions', async (req: Request, res: Response) => {
  * POST /api/academic/year-sessions
  * Strictly School Admin ONLY: Adds a new academic year session (e.g. 2027/2028) for their own school.
  */
-app.post('/api/academic/year-sessions', requireCsrf, async (req: Request, res: Response) => {
+app.post('/api/academic/year-sessions', requireCsrf, preventDuplicateIdempotency, async (req: Request, res: Response) => {
   const rawToken = req.cookies['m2_session'];
   if (!rawToken) {
     res.status(401).json({ success: false, error: 'Unauthorized: Session required.' });
@@ -3433,7 +3500,7 @@ app.patch('/api/fees/adjust', requireCsrf, async (req: Request, res: Response) =
  * PUT /api/fees/records/:id
  * Strictly School Admin ONLY: Synchronizes a client-edited StudentFeeRecord to the server ledger.
  */
-app.put('/api/fees/records/:id', requireCsrf, async (req: Request, res: Response) => {
+app.put('/api/fees/records/:id', requireCsrf, preventDuplicateIdempotency, async (req: Request, res: Response) => {
   const rawToken = req.cookies['m2_session'];
   if (!rawToken) {
     res.status(401).json({ success: false, error: 'Unauthorized: Session required.' });
@@ -6787,7 +6854,7 @@ app.get('/api/attendance/:tenantId', (req: Request, res: Response) => {
  * POST /api/attendance/:tenantId
  * Records daily class attendance roll-call (School Admin, Head Teacher, Teacher only).
  */
-app.post('/api/attendance/:tenantId', requireCsrf, (req: Request, res: Response) => {
+app.post('/api/attendance/:tenantId', requireCsrf, preventDuplicateIdempotency, (req: Request, res: Response) => {
   const rawToken = req.cookies['m2_session'];
   if (!rawToken) {
     res.status(401).json({ success: false, error: 'Unauthorized: Session required.' });

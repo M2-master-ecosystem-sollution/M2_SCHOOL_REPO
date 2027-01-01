@@ -8,6 +8,7 @@
 
 import { TenantId } from './types';
 import { DatabaseHealthService } from '../db/health.ts';
+import { OfflineFirstEngine } from './offline-engine';
 
 export interface StorageAdapter {
   get<T>(key: string): Promise<T | null>;
@@ -17,35 +18,54 @@ export interface StorageAdapter {
 }
 
 class BrowserLocalStorageAdapter implements StorageAdapter {
+  private offlineEngine = OfflineFirstEngine.getInstance();
+
   async get<T>(key: string): Promise<T | null> {
     try {
-      if (typeof window === 'undefined' || !window.localStorage) return null;
-      const raw = window.localStorage.getItem(key);
-      if (!raw) return null;
-      return JSON.parse(raw) as T;
-    } catch (e) {
-      console.warn(`[BrowserLocalStorageAdapter] Failed reading key: ${key}`, e);
-      return null;
+      if (typeof window !== 'undefined' && window.localStorage) {
+        const raw = window.localStorage.getItem(key);
+        if (raw) {
+          return JSON.parse(raw) as T;
+        }
+      }
+      // Recover transparently from durable IndexedDB mirror if localStorage was empty/evicted
+      const durable = await this.offlineEngine.readDurableValue<T>(key);
+      if (durable !== null && typeof window !== 'undefined' && window.localStorage) {
+        try {
+          window.localStorage.setItem(key, JSON.stringify(durable));
+        } catch {
+          // Ignore quota error; durable copy remains intact in IndexedDB
+        }
+      }
+      return durable;
+    } catch {
+      return this.offlineEngine.readDurableValue<T>(key);
     }
   }
 
   async set<T>(key: string, value: T): Promise<void> {
     try {
-      if (typeof window === 'undefined' || !window.localStorage) return;
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch (e) {
-      console.warn(`[BrowserLocalStorageAdapter] Failed writing key: ${key}`, e);
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.setItem(key, JSON.stringify(value));
+      }
+    } catch {
+      // If localStorage hits quota, durable IndexedDB mirror still persists the write
     }
+    void this.offlineEngine.writeDurableValue<T>(key, value);
   }
 
   async delete(key: string): Promise<boolean> {
+    let removed = false;
     try {
-      if (typeof window === 'undefined' || !window.localStorage) return false;
-      window.localStorage.removeItem(key);
-      return true;
-    } catch (e) {
-      return false;
+      if (typeof window !== 'undefined' && window.localStorage) {
+        window.localStorage.removeItem(key);
+        removed = true;
+      }
+    } catch {
+      removed = false;
     }
+    void this.offlineEngine.deleteDurableValue(key);
+    return removed;
   }
 
   async listKeys(prefix: string): Promise<string[]> {
@@ -59,7 +79,7 @@ class BrowserLocalStorageAdapter implements StorageAdapter {
         }
       }
       return keys;
-    } catch (e) {
+    } catch {
       return [];
     }
   }
@@ -70,6 +90,7 @@ export class DatabaseAbstractionLayer {
   private adapter: StorageAdapter;
   private activeDriver: 'local_storage' | 'postgresql_drizzle' = 'local_storage';
   private healthService = DatabaseHealthService.getInstance();
+  private offlineEngine = OfflineFirstEngine.getInstance();
 
   private constructor() {
     this.adapter = new BrowserLocalStorageAdapter();
@@ -130,6 +151,19 @@ export class DatabaseAbstractionLayer {
   public async saveCollection<T>(tenantId: TenantId, collection: string, items: T[]): Promise<void> {
     const key = this.getPartitionKey(tenantId, collection);
     await this.adapter.set<T[]>(key, items);
+  }
+
+  public async saveDraft<T>(tenantId: TenantId, userId: string, draftKey: string, data: T): Promise<void> {
+    await this.offlineEngine.saveDraft(tenantId, userId, draftKey, data);
+  }
+
+  public async getDraft<T>(tenantId: TenantId, userId: string, draftKey: string): Promise<T | null> {
+    const rec = await this.offlineEngine.getDraft<T>(tenantId, userId, draftKey);
+    return rec ? rec.data : null;
+  }
+
+  public async clearDraft(tenantId: TenantId, userId: string, draftKey: string): Promise<void> {
+    await this.offlineEngine.clearDraft(tenantId, userId, draftKey);
   }
 
   /**

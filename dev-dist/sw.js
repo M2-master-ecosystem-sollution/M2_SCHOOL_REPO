@@ -81,12 +81,13 @@ define(['./workbox-17772b39'], (function (workbox) { 'use strict';
    * See https://goo.gl/S9QRab
    */
   workbox.precacheAndRoute([{
-    "url": "index.html",
-    "revision": "0.jkhm9cueke8"
+    "url": "/index.html",
+    "revision": "0.91mc5q01ddo"
   }], {});
   workbox.cleanupOutdatedCaches();
-  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("index.html"), {
-    allowlist: [/^\/$/]
+  workbox.registerRoute(new workbox.NavigationRoute(workbox.createHandlerBoundToURL("/index.html"), {
+    allowlist: [/^\/$/],
+    denylist: [/^\/api\//]
   }));
   workbox.registerRoute(/^https:\/\/fonts\.googleapis\.com\/.*/i, new workbox.CacheFirst({
     "cacheName": "google-fonts-cache",
@@ -109,7 +110,7 @@ define(['./workbox-17772b39'], (function (workbox) { 'use strict';
   workbox.registerRoute(({
     url,
     request
-  }) => request.method === "GET" && url.pathname.startsWith("/api/"), new workbox.NetworkFirst({
+  }) => request.method === "GET" && url.pathname.startsWith("/api/") && !url.pathname.startsWith("/api/auth/"), new workbox.NetworkFirst({
     "cacheName": "m2-api-read-cache",
     "networkTimeoutSeconds": 4,
     plugins: [new workbox.ExpirationPlugin({

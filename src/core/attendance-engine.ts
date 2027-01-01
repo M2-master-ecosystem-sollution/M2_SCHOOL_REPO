@@ -8,6 +8,7 @@
  */
 
 import { TenantId, UserRole, UserSession } from './types';
+import { OfflineFirstEngine, resolveConflict } from './offline-engine';
 
 export type AttendanceStatus = 'present' | 'absent' | 'late' | 'excused';
 
@@ -203,37 +204,22 @@ export class DailyAttendanceEngine {
     const nextList = Array.from(updatedMap.values()).sort((a, b) => b.date.localeCompare(a.date));
     this.saveToStorage(tenantId, nextList);
 
-    // Sync asynchronously to backend endpoint if available (offline safe)
-    if (typeof fetch !== 'undefined' && typeof navigator !== 'undefined' && navigator.onLine) {
-      try {
-        let csrfToken = '';
-        if (typeof document !== 'undefined') {
-          const m = document.cookie.match(/(?:^|;\s*)m2_csrf=([^;]+)/);
-          if (m) csrfToken = decodeURIComponent(m[1]);
-        }
-        if (!csrfToken) {
-          const csrfRes = await fetch('/api/auth/csrf', { credentials: 'include' });
-          if (csrfRes.ok) {
-            const cData = await csrfRes.json();
-            csrfToken = String(cData?.csrfToken || '');
-          }
-        }
-        await fetch(`/api/attendance/${encodeURIComponent(tenantId)}`, {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
-          },
-          body: JSON.stringify({
-            date,
-            classLevel,
-            entries: records.map((r) => updatedMap.get(`${date}|${r.studentId}`)),
-          }),
-        });
-      } catch {
-        // Stored locally cleanly even if backend sync is temporarily offline
-      }
+    // Queue silently in durable offline-first outbox for guaranteed background sync & recovery
+    if (typeof window !== 'undefined') {
+      const entriesPayload = records
+        .map((r) => updatedMap.get(`${date}|${r.studentId}`))
+        .filter((e): e is DailyAttendanceEntry => Boolean(e));
+      await OfflineFirstEngine.getInstance().enqueueOperation({
+        tenantId,
+        entityType: 'attendance_roll_call',
+        entityId: `${date}:${classLevel}`,
+        method: 'POST',
+        endpoint: `/api/attendance/${encodeURIComponent(tenantId)}`,
+        payload: { date, classLevel, entries: entriesPayload },
+        allowedRoles: ATTENDANCE_WRITE_ROLES,
+        session,
+        coalesce: true,
+      });
     }
 
     return { success: true, count: records.length };
@@ -255,10 +241,24 @@ export class DailyAttendanceEngine {
         const data = await res.json();
         if (Array.isArray(data.entries)) {
           const existing = this.loadFromStorage(tenantId);
+          const offlineEngine = OfflineFirstEngine.getInstance();
+          const hasPending = await offlineEngine.hasPendingForEntity(tenantId, 'attendance_roll_call');
           const merged = new Map<string, DailyAttendanceEntry>();
           for (const e of existing) merged.set(`${e.date}|${e.studentId}`, e);
-          for (const e of data.entries as DailyAttendanceEntry[]) {
-            merged.set(`${e.date}|${e.studentId}`, e);
+          for (const serverEntry of data.entries as DailyAttendanceEntry[]) {
+            const key = `${serverEntry.date}|${serverEntry.studentId}`;
+            const localEntry = merged.get(key);
+            if (!localEntry) {
+              merged.set(key, serverEntry);
+            } else {
+              const { resolved } = resolveConflict(
+                localEntry,
+                serverEntry,
+                'latest_timestamp_wins',
+                hasPending
+              );
+              merged.set(key, resolved);
+            }
           }
           const combined = Array.from(merged.values()).sort((a, b) => b.date.localeCompare(a.date));
           this.saveToStorage(tenantId, combined);

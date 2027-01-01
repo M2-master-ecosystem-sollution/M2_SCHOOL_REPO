@@ -38,7 +38,6 @@ export class MultiTenantEngine {
     this.auditEngine = SecurityAuditEngine.getInstance();
     this.initializeDefaultTenants();
     this.initializeDefaultMemberships();
-    this.syncWithServerApi();
   }
 
   public static getInstance(): MultiTenantEngine {

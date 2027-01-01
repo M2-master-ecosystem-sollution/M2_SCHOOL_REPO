@@ -24,6 +24,7 @@ import {
   UserSession,
 } from './types';
 import { DatabaseAbstractionLayer } from './database-layer';
+import { OfflineFirstEngine } from './offline-engine';
 import { SecurityAuditEngine } from './audit-engine';
 import { CentralDataEngine } from './data-engine';
 import { UniversalConnectivityDriverEngine } from './connectivity-driver';
@@ -269,29 +270,26 @@ export class AcademicEngine {
     this.subjectsCache.set(tenantId, updated);
     await this.dal.saveCollection(tenantId, 'academic_subjects', updated);
 
-    if (typeof window !== 'undefined' && typeof fetch !== 'undefined') {
-      try {
-        const csrfHeaders = await this.getCsrfHeaderIfBrowser();
-        await fetch('/api/academic/subjects', {
-          method: 'POST',
-          credentials: 'include',
-          headers: {
-            'Content-Type': 'application/json',
-            ...csrfHeaders,
-          },
-          body: JSON.stringify({
-            tenantId,
-            code: newSubject.code,
-            name: newSubject.name,
-            sectionCategory: newSubject.sectionCategory,
-            category: newSubject.category,
-            applicableGrades: newSubject.applicableGrades,
-            creditUnits: newSubject.creditUnits,
-          }),
-        });
-      } catch {
-        // Offline local persistence already succeeded
-      }
+    if (typeof window !== 'undefined') {
+      await OfflineFirstEngine.getInstance().enqueueOperation({
+        tenantId,
+        entityType: 'academic_subject',
+        entityId: newSubject.id,
+        method: 'POST',
+        endpoint: '/api/academic/subjects',
+        payload: {
+          tenantId,
+          code: newSubject.code,
+          name: newSubject.name,
+          sectionCategory: newSubject.sectionCategory,
+          category: newSubject.category,
+          applicableGrades: newSubject.applicableGrades,
+          creditUnits: newSubject.creditUnits,
+        },
+        allowedRoles: ['school_admin'],
+        session: actorSession,
+        coalesce: true,
+      });
     }
 
     this.auditEngine.recordLog({
@@ -1542,23 +1540,18 @@ export class AcademicEngine {
     this.publishedBatchesCache.set(tenantId, updatedBatches);
     await this.dal.saveCollection(tenantId, 'published_assessment_batches', updatedBatches);
 
-    // Sync batch online to Express backend so all roles including Super Admin can view published results
-    if (typeof window !== 'undefined' && typeof fetch === 'function') {
-      try {
-        const csrfMatch = document.cookie.match(/(?:^|;\s*)m2_csrf=([^;]+)/);
-        const csrfToken = csrfMatch ? decodeURIComponent(csrfMatch[1]) : '';
-        await fetch('/api/academic/published-batches', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
-          },
-          credentials: 'include',
-          body: JSON.stringify(batch),
-        });
-      } catch {
-        // Non-fatal offline fallback
-      }
+    // Queue published batch durably for guaranteed background sync across all roles
+    if (typeof window !== 'undefined') {
+      await OfflineFirstEngine.getInstance().enqueueOperation({
+        tenantId,
+        entityType: 'published_batch',
+        entityId: batch.id,
+        method: 'POST',
+        endpoint: '/api/academic/published-batches',
+        payload: batch,
+        session: actorSession,
+        coalesce: true,
+      });
     }
 
     this.auditEngine.recordLog({

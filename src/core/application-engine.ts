@@ -19,6 +19,7 @@ import { UpdateManagementEngine } from './update-engine';
 import { BackupRecoveryEngine } from './backup-engine';
 import { UniversalReferenceGenerator } from './reference-engine';
 import { UniversalConnectivityDriverEngine } from './connectivity-driver';
+import { OfflineFirstEngine } from './offline-engine';
 import { chatEngine } from './chat-engine';
 
 export interface ArchitectureHealthReport {
@@ -43,6 +44,7 @@ export interface ArchitectureHealthReport {
     backupEngine: boolean;
     referenceEngine: boolean;
     connectivityDriver: boolean;
+    offlineEngine: boolean;
   };
   authoritativeModulesCount: number;
   installedModulesCount: number;
@@ -69,6 +71,7 @@ export class CoreApplicationEngine {
   public backupEngine: BackupRecoveryEngine;
   public referenceEngine: UniversalReferenceGenerator;
   public connectivityDriver: UniversalConnectivityDriverEngine;
+  public offlineEngine: OfflineFirstEngine;
 
   private constructor() {
     this.tenantEngine = MultiTenantEngine.getInstance();
@@ -84,6 +87,7 @@ export class CoreApplicationEngine {
     this.backupEngine = BackupRecoveryEngine.getInstance();
     this.referenceEngine = UniversalReferenceGenerator.getInstance();
     this.connectivityDriver = UniversalConnectivityDriverEngine.getInstance();
+    this.offlineEngine = OfflineFirstEngine.getInstance();
 
     this.bootstrap();
   }
@@ -107,10 +111,44 @@ export class CoreApplicationEngine {
     // Connect dynamic auth users directory to WhatsApp Chat Engine
     chatEngine.registerUserDirectoryProvider(() => this.authEngine.getAllRegisteredUsers());
 
+    // Wire invisible background offline-first engine to current auth session
+    this.offlineEngine.setSessionProvider(() => this.authEngine.getCurrentSession());
+    void this.offlineEngine.ensureInitialized().then(() => {
+      if (this.authEngine.getCurrentSession() && this.offlineEngine.isOnline()) {
+        this.offlineEngine.scheduleFlush(500);
+      }
+    });
+
+    // Silently resume pending background sync when a verified session becomes active
+    this.authEngine.subscribe((session) => {
+      if (session && this.offlineEngine.isOnline()) {
+        this.offlineEngine.scheduleFlush(250);
+      }
+    });
+
+    // Notify existing internal modules when background sync confirms server persistence
+    this.offlineEngine.onSyncCompleted((summary, syncedOps) => {
+      if (summary.synced > 0 || summary.conflictsResolved > 0) {
+        const tenantIds = new Set(syncedOps.map((op) => op.tenantId));
+        tenantIds.forEach((tid) => {
+          this.connectivityDriver.dispatchSync({
+            event: 'system:refresh_requested',
+            sourceModule: 'SYSTEM',
+            targetModules: ['MOD-01', 'MOD-02', 'MOD-03'],
+            tenantId: tid,
+            payload: { backgroundRecoveredCount: syncedOps.length },
+          });
+        });
+      }
+    });
+
     // Keep auth engine synced with active tenant & notify connectivity driver
     this.tenantEngine.subscribe((tenant) => {
       this.authEngine.switchTenantSession(tenant.id);
       this.dataEngine.initializeTenantData(tenant.id);
+      if (this.authEngine.getCurrentSession() && this.offlineEngine.isOnline()) {
+        this.offlineEngine.scheduleFlush(300);
+      }
       this.connectivityDriver.dispatchSync({
         event: 'tenant:switched',
         sourceModule: 'SYSTEM',
@@ -191,6 +229,7 @@ export class CoreApplicationEngine {
         backupEngine: !!this.backupEngine,
         referenceEngine: !!this.referenceEngine,
         connectivityDriver: !!this.connectivityDriver,
+        offlineEngine: !!this.offlineEngine,
       },
       authoritativeModulesCount: allModules.length,
       installedModulesCount: installed.length,

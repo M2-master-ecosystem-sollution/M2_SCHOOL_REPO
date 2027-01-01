@@ -7,6 +7,7 @@
  */
 
 import { DatabaseAbstractionLayer } from './database-layer';
+import { OfflineFirstEngine } from './offline-engine';
 import { DEFAULT_INITIAL_PASSWORD, universalIdentityEngine } from './identity-engine';
 import {
   AcademicTerm,
@@ -492,29 +493,25 @@ export class CentralDataEngine {
       await this.dal.saveCollection(tenantId, 'terms', mergedTerms);
     }
 
-    if (typeof window !== 'undefined' && typeof fetch === 'function') {
-      try {
-        const csrfMatch = document.cookie.match(/(?:^|;\s*)m2_csrf=([^;]+)/);
-        const csrfToken = csrfMatch ? decodeURIComponent(csrfMatch[1]) : '';
-        await fetch('/api/academic/year-sessions', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
-          },
-          credentials: 'include',
-          body: JSON.stringify({
-            tenantId,
-            yearLabel,
-            startDate: data.startDate,
-            endDate: data.endDate,
-            isCurrent,
-            createDefaultTerms: data.createDefaultTerms !== false,
-          }),
-        });
-      } catch {
-        // Offline fallback
-      }
+    if (typeof window !== 'undefined') {
+      await OfflineFirstEngine.getInstance().enqueueOperation({
+        tenantId,
+        entityType: 'academic_year_session',
+        entityId: yearLabel,
+        method: 'POST',
+        endpoint: '/api/academic/year-sessions',
+        payload: {
+          tenantId,
+          yearLabel,
+          startDate: data.startDate,
+          endDate: data.endDate,
+          isCurrent,
+          createDefaultTerms: data.createDefaultTerms !== false,
+        },
+        allowedRoles: ['school_admin'],
+        session: actorSession,
+        coalesce: true,
+      });
     }
 
     this.emit('academic:year_session_added', { tenantId, session: newYearSession, termsCreated });

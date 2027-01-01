@@ -11,6 +11,7 @@ import { SchoolSectionCategory, TenantId, UserSession } from './types';
 import { SecurityAuditEngine } from './audit-engine';
 import { DatabaseAbstractionLayer } from './database-layer';
 import { CentralDataEngine } from './data-engine';
+import { OfflineFirstEngine, resolveConflict } from './offline-engine';
 
 export type FeePaymentStatus = 'PAID' | 'PARTIALLY_PAID' | 'UNPAID';
 
@@ -150,9 +151,28 @@ export class StudentFeeEngine {
             if (userSession.role === 'student') {
               return { success: true, records: data.records };
             }
+            const offlineEngine = OfflineFirstEngine.getInstance();
             const mergedMap = new Map<string, StudentFeeRecord>();
             for (const r of records) mergedMap.set(r.id, r);
-            for (const r of data.records as StudentFeeRecord[]) mergedMap.set(r.id, r);
+            for (const serverRec of data.records as StudentFeeRecord[]) {
+              const localRec = mergedMap.get(serverRec.id);
+              if (!localRec) {
+                mergedMap.set(serverRec.id, serverRec);
+              } else {
+                const hasPending = await offlineEngine.hasPendingForEntity(
+                  tenantId,
+                  'fee_record',
+                  serverRec.id
+                );
+                const { resolved } = resolveConflict(
+                  localRec,
+                  serverRec,
+                  'latest_timestamp_wins',
+                  hasPending
+                );
+                mergedMap.set(serverRec.id, resolved);
+              }
+            }
             records = Array.from(mergedMap.values());
             this.feeCache.set(cacheKey, records);
             await this.dal.saveCollection(tenantId, `fee_register_${academicSession}_${academicTerm}`, records);
@@ -182,22 +202,17 @@ export class StudentFeeEngine {
   }
 
   private async syncRecordOnline(tenantId: TenantId, record: StudentFeeRecord): Promise<void> {
-    if (typeof window === 'undefined' || typeof fetch !== 'function') return;
-    try {
-      const csrfMatch = document.cookie.match(/(?:^|;\s*)m2_csrf=([^;]+)/);
-      const csrfToken = csrfMatch ? decodeURIComponent(csrfMatch[1]) : '';
-      await fetch(`/api/fees/records/${encodeURIComponent(record.id)}`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(csrfToken ? { 'X-CSRF-Token': csrfToken } : {}),
-        },
-        credentials: 'include',
-        body: JSON.stringify({ tenantId, record }),
-      });
-    } catch {
-      // Offline fallback
-    }
+    if (typeof window === 'undefined') return;
+    await OfflineFirstEngine.getInstance().enqueueOperation({
+      tenantId,
+      entityType: 'fee_record',
+      entityId: record.id,
+      method: 'PUT',
+      endpoint: `/api/fees/records/${encodeURIComponent(record.id)}`,
+      payload: { tenantId, record },
+      allowedRoles: ['school_admin'],
+      coalesce: true,
+    });
   }
 
   public async upsertSyncedRecord(

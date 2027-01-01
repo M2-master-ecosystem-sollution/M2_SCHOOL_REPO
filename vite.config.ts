@@ -21,6 +21,8 @@ export default defineConfig(() => {
         workbox: {
           maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
           globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2}'],
+          navigateFallback: '/index.html',
+          navigateFallbackDenylist: [/^\/api\//],
           runtimeCaching: [
             {
               urlPattern: /^https:\/\/fonts\.googleapis\.com\/.*/i,
@@ -48,7 +50,9 @@ export default defineConfig(() => {
             },
             {
               urlPattern: ({ url, request }) =>
-                request.method === 'GET' && url.pathname.startsWith('/api/'),
+                request.method === 'GET' &&
+                url.pathname.startsWith('/api/') &&
+                !url.pathname.startsWith('/api/auth/'),
               handler: 'NetworkFirst',
               options: {
                 cacheName: 'm2-api-read-cache',
